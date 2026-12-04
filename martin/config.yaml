@@ -1,0 +1,14 @@
+# Martin — serveur de tuiles vectorielles MVT adossé à PostGIS.
+# Publie automatiquement les fonctions du schéma `vulnclim` : `vulnclim.lod_tiles(z,x,y,params)`
+# devient la source de tuiles `lod_tiles` → endpoint `/lod_tiles/{z}/{x}/{y}`.
+# La chaîne de connexion vient de l'environnement (jamais committée).
+listen_addresses: "0.0.0.0:3000"
+cache_size_mb: 0  # cache désactivé (PostGIS rapide ; évite les tuiles périmées après reload)
+
+postgres:
+  connection_string: ${DATABASE_URL}
+  # Publie la fonction MVT (et rien d'autre) : couche `vulnclim`, LOD géré côté SQL.
+  auto_publish:
+    functions:
+      from_schemas:
+        - vulnclim

@@ -1,0 +1,22 @@
+# Exécution reproductible du pipeline.
+#   docker compose build
+#   docker compose run --rm pipeline make grid DEP=31
+#   docker compose run --rm pipeline make test
+#
+# data/ est monté depuis l'hôte : c'est là qu'on dépose DRIAS (data/raw/drias/)
+# et que sont écrites les sorties (interim/processed). Le code et les configs sont
+# figés dans l'image (reproductibilité) ; monter ./src ou ./config ci-dessous
+# seulement pour de l'itération en développement.
+
+services:
+  pipeline:
+    build:
+      context: .
+    image: vulnclim:latest
+    volumes:
+      - ./data:/app/data
+      # Dev uniquement (décommenter pour itérer sans rebuild) :
+      # - ./src:/app/src
+      # - ./config:/app/config
+    # Par défaut : affiche les cibles. Surcharger via `docker compose run`.
+    command: ["make", "help"]

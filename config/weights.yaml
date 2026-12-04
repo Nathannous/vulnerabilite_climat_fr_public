@@ -1,0 +1,71 @@
+# Pondérations de l'indice de vulnérabilité — EXPLICITES (cf. CLAUDE.md règle 7).
+# Jamais de poids en dur dans le code : tout vit ici.
+# Fournir une analyse de sensibilité aux poids (docs/PROJECT.md §10.1).
+#
+# Convention : les poids d'un même niveau se somment à 1.0.
+# Normalisation de chaque indicateur sur [0,1] avant composition.
+
+# Composition de l'indice global à partir des 4 blocs GIEC.
+# Vulnérabilité = Sensibilité × (défaut de) Capacité ; Risque = Aléa × Exposition × Vulnérabilité.
+blocs:
+  alea: 0.25
+  exposition: 0.25
+  sensibilite: 0.25
+  capacite: 0.25          # capacité d'adaptation : contribue en négatif (protège)
+
+# Poids des indicateurs à l'intérieur de chaque bloc.
+# Phase 0 : indice trivial → un seul indicateur par bloc actif.
+indicateurs:
+  alea:
+    jours_forte_chaleur: 1.0
+  exposition:
+    population: 0.7
+    dens_etab_fragile: 0.3 # établissements hébergeant des populations fragiles (FINESS EHPAD/USLD)
+  sensibilite:
+    # Ce qui transforme la chaleur en dommage. Âge aux extrêmes (65+ et <6 ans), précarité
+    # (moindre accès clim/soins), isolement (surmortalité canicule des personnes seules), qualité
+    # du logement (passoires DPE + bâti ancien mal isolé). Poids sommés à 1.0.
+    part_65plus: 0.18 # personnes âgées — 1er facteur de surmortalité canicule
+    part_dpe_fg: 0.12 # passoires thermiques (DPE F/G, BDNB)
+    taux_pauvrete: 0.12 # précarité (Filosofi natif)
+    part_menages_isoles: 0.10 # isolement (ménages d'une personne)
+    part_log_collectif: 0.10 # habitat collectif → surchauffe urbaine (étages, inertie nocturne)
+    part_log_avant45: 0.08 # bâti avant 1945, mauvaise isolation
+    part_log_45_70: 0.07 # bâti 1945-70 (béton, avant RT 1974) = pire confort d'été
+    part_log_social: 0.07 # parc social précaire + mal isolé
+    part_moins6: 0.06 # jeunes enfants
+    part_fam_mono: 0.05 # familles monoparentales
+    part_grands_menages: 0.05 # surpeuplement (5+ personnes)
+  capacite:
+    # Physique (OCS GE) : arboré rafraîchit le plus (ombre + évapotranspiration), végétation générale,
+    # eau (fraîcheur locale) — tous sens -1 ; imperméable aggrave l'îlot (sens +1). Socio-éco :
+    # propriétaires (capacité d'investir dans l'adaptation, sens -1). Sommés à 1.0.
+    # ⚠️ part_arboree ⊂ part_vegetal → l'arboré est valorisé 2× (assumé : les arbres > l'herbe) ;
+    # à trancher via l'analyse de sensibilité aux poids (Phase 2).
+    part_arboree: 0.25
+    part_vegetal: 0.20
+    part_impermeable: 0.30
+    part_eau: 0.05
+    part_proprietaires: 0.20
+
+# Sens de contribution : +1 aggrave la vulnérabilité, -1 l'atténue.
+sens:
+  jours_forte_chaleur: 1
+  population: 1
+  part_65plus: 1
+  part_dpe_fg: 1
+  taux_pauvrete: 1
+  part_menages_isoles: 1
+  part_moins6: 1
+  part_log_collectif: 1
+  part_log_45_70: 1
+  part_log_social: 1
+  part_fam_mono: 1
+  part_grands_menages: 1
+  part_proprietaires: -1 # propriétaires = capacité d'adaptation → atténue
+  part_log_avant45: 1
+  part_vegetal: -1
+  part_impermeable: 1
+  part_arboree: -1 # couvert arboré = ombre + évapotranspiration → atténue
+  part_eau: -1 # surfaces d'eau = fraîcheur locale → atténue
+  dens_etab_fragile: 1 # établissements fragiles = exposition captive → aggrave

@@ -1,0 +1,71 @@
+[project]
+name = "vulnclim"
+version = "0.1.0"
+description = "Cartographie fine de la vulnérabilité climatique — France (métropole + Corse)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # Géo — vecteur & grille
+    "geopandas>=1.0",
+    "shapely>=2.0",
+    "pyogrio>=0.9",
+    "pyproj>=3.6",
+    # Raster & statistiques zonales
+    "rasterio>=1.3",
+    "rasterstats>=0.20",
+    "exactextract>=0.2",
+    # Climat (NetCDF)
+    "xarray>=2024.1",
+    "rioxarray>=0.15",
+    "netcdf4>=1.6",
+    # Analytique / ensemble
+    "duckdb>=1.0",
+    "pyarrow>=16.0",
+    # Config
+    "pyyaml>=6.0",
+    # Extraction du dépôt INSEE Filosofi (zip → 7z → gpkg)
+    "py7zr>=0.21",
+    # Accès S3 en cluster (creds AWS + endpoint MinIO ; mc reste le backend local)
+    "boto3>=1.34",
+    "sqlalchemy>=2.0.51",
+    "geoalchemy2>=0.20.0",
+    "psycopg[binary]>=3.3.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.6",
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = [
+    "src/grid",
+    "src/ingestion",
+    "src/hazard",
+    "src/zonal",
+    "src/index",
+    "src/export",
+    "src/serve",
+    "src/aggregate",
+]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "W"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest-cov>=5.0",
+]

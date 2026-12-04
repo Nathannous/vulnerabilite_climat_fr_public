@@ -1,0 +1,15 @@
+# Contexte de build minimal (les COPY du Dockerfile sont explicites de toute façon).
+data/
+.venv/
+.git/
+.gitignore
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Spécifique à cet environnement de dev — hors image
+.claude/
+.claude-config/
+init-claude-code.sh

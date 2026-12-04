@@ -1,0 +1,38 @@
+# Stack de SERVICE local (distincte de docker-compose.yml qui sert au build batch) : PostGIS + Martin.
+# Flux : `make load DEP=XX` charge la table servie dans PostGIS → Martin sert les MVT → MapLibre lit
+# `http://localhost:3000/lod_tiles/{z}/{x}/{y}` (mettre `martinBaseUrl` dans web/config.js).
+# Voir le plan « archi de service pérenne ». Identifiants de dev locaux uniquement (pas de secret prod).
+name: vulnclim-serve
+
+services:
+  postgis:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: vulnclim
+      POSTGRES_PASSWORD: vulnclim
+      POSTGRES_DB: vulnclim
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vulnclim -d vulnclim"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  martin:
+    image: ghcr.io/maplibre/martin:v0.14.2
+    command: ["--config", "/config/config.yaml"]
+    environment:
+      DATABASE_URL: "postgresql://vulnclim:vulnclim@postgis:5432/vulnclim"
+    volumes:
+      - ./martin:/config:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgis:
+        condition: service_healthy
+
+volumes:
+  pgdata:

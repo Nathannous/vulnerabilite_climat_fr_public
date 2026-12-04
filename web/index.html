@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Explorateur vulnérabilité climatique — carreau 200 m</title>
+  <!-- MapLibre + protocole PMTiles depuis CDN (le fond de carte est déjà externe : IGN). -->
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
+  <script src="./config.js"></script>
+  <style>
+    :root { --panel: rgba(255,255,255,.95); --ink:#1a1a1a; --muted:#666; --line:#e3e3e3; }
+    html,body { margin:0; height:100%; font-family: system-ui, sans-serif; color: var(--ink); }
+    #map { position:absolute; inset:0; }
+    .panel {
+      position:absolute; top:12px; left:12px; z-index:2; background:var(--panel);
+      border-radius:10px; box-shadow:0 1px 8px rgba(0,0,0,.25); padding:12px 14px;
+      width:290px; max-height:calc(100vh - 24px); overflow-y:auto;
+    }
+    .panel h1 { font-size:15px; margin:0 0 2px; }
+    .panel .sub { font-size:12px; color:var(--muted); margin:0 0 10px; }
+    h2 { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted);
+         margin:12px 0 6px; }
+    .bloc-h { font-size:11px; font-weight:600; color:#bd0026; text-transform:uppercase;
+              letter-spacing:.03em; margin:8px 0 2px; border-top:1px solid var(--line); padding-top:6px; }
+    .bloc-h:first-child { border-top:none; padding-top:0; margin-top:2px; }
+    label.opt { display:flex; align-items:center; gap:7px; font-size:13px; padding:3px 0; cursor:pointer; flex:1; }
+    label.opt input { accent-color:#bd0026; }
+    .opt-row { display:flex; align-items:center; gap:4px; }
+    .fbtn { border:1px solid #ccc; background:#fff; border-radius:5px; font-size:11px; line-height:1;
+            padding:3px 6px; cursor:pointer; color:#888; }
+    .fbtn.on { background:#bd0026; color:#fff; border-color:#bd0026; }  /* filtre actif */
+    .ind-filter { padding:4px 0 8px 22px; }
+    .hist { display:flex; align-items:flex-end; gap:1px; height:34px; margin-bottom:4px; }
+    .hb { flex:1; min-width:2px; border-radius:1px 1px 0 0; opacity:.28; transition:opacity .1s; }
+    .hb.in { opacity:1; }                         /* barre dans la plage sélectionnée */
+    .dualrange { position:relative; height:20px; margin:1px 0 2px; }
+    .dualrange .track { position:absolute; top:8px; left:0; right:0; height:4px; background:#ddd; border-radius:2px; }
+    .dualrange .fill { position:absolute; height:100%; background:#bd0026; opacity:.35; border-radius:2px; }
+    .dualrange input[type=range] { position:absolute; top:0; left:0; width:100%; height:20px; margin:0;
+      background:none; pointer-events:none; -webkit-appearance:none; appearance:none; }
+    .dualrange input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; pointer-events:auto;
+      width:13px; height:13px; border-radius:50%; background:#fff; border:2px solid #bd0026; cursor:pointer; }
+    .dualrange input[type=range]::-moz-range-thumb { pointer-events:auto; width:13px; height:13px;
+      border:2px solid #bd0026; border-radius:50%; background:#fff; cursor:pointer; }
+    .rsel { font-size:11px; color:#bd0026; font-weight:600; }
+    .fstats { font-size:10px; color:var(--muted); margin-top:3px; display:flex; gap:8px; flex-wrap:wrap; }
+    .fstats b { color:#444; font-weight:600; }
+    .frange { display:flex; align-items:center; gap:5px; font-size:11px; color:var(--muted); }
+    .frange input.num { width:56px; border:1px solid #ccc; border-radius:5px; padding:3px 5px; font-size:12px; }
+    .footer-btns { display:flex; gap:6px; margin-top:6px; }
+    .footer-btns .reset { flex:1; }
+    .legend { margin:8px 0 2px; font-size:11px; color:var(--muted); }
+    .legend .bar { height:10px; border-radius:3px; margin:4px 0 2px; }
+    .legend .ends { display:flex; justify-content:space-between; }
+    .filters .frow { display:grid; grid-template-columns:1fr auto auto; gap:5px; align-items:center;
+                     margin:5px 0; font-size:12px; }
+    .filters .frow .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .filters input.num { width:52px; border:1px solid #ccc; border-radius:5px; padding:3px 5px;
+                         font-size:12px; }
+    .filters .cap { font-size:10px; color:var(--muted); }
+    .count { font-size:12px; margin:9px 0 2px; padding:6px 8px; background:#f4f4f4; border-radius:6px; }
+    .count b { color:#bd0026; }
+    button.reset { margin-top:6px; width:100%; border:1px solid #ccc; background:#fff; padding:6px;
+                   border-radius:6px; font-size:12px; cursor:pointer; }
+    .note { font-size:11px; color:var(--muted); margin-top:10px; line-height:1.35; }
+    .badge { display:inline-block; font-size:10px; padding:1px 6px; border-radius:8px;
+             background:#eee; color:#555; margin-left:6px; }
+    summary { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted);
+              cursor:pointer; margin:12px 0 4px; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div class="panel">
+    <h1>Explorateur vulnérabilité <span class="badge" id="env-badge">re7</span></h1>
+    <p class="sub">Carreau INSEE 200 m · chaleur +<span id="hz">2,7</span> °C (TRACC)</p>
+
+    <h2>Indicateur affiché · filtres</h2>
+    <div id="layer-list"></div>
+    <div class="legend" id="legend"></div>
+    <div class="count" id="count">Aucun filtre actif</div>
+    <div class="footer-btns">
+      <button class="reset" id="reset">Réinitialiser</button>
+      <button class="reset" id="export">⬇ Export CSV</button>
+    </div>
+    <p class="note" id="note"></p>
+  </div>
+
+  <script>
+    const CFG = window.VULNCLIM_CONFIG || {};
+    const BASE = (CFG.tilesBaseUrl || "").replace(/\/$/, "");
+    const MARTIN = (CFG.martinBaseUrl || "").replace(/\/$/, ""); // serveur MVT live (LOD) si présent
+    const HZ = CFG.horizon || "2.7";
+    // Couche source-layer : Martin sert la couche MVT constante "vulnclim" (LOD serveur) ; les
+    // PMTiles statiques (fallback offline) portent la couche "carreaux".
+    const SRC_LAYER = MARTIN ? "vulnclim" : "carreaux";
+    // Distributions nationales par indicateur (histogrammes 20 bins, calculés depuis PostGIS).
+    window.DISTRIB = {"indice_median":[0.0,0.02,0.287,0.738,0.918,1.0,0.78,0.356,0.134,0.059,0.024,0.008,0.002,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"jours_chaleur":[0.676,0.665,0.902,0.463,0.657,1.0,0.934,0.491,0.375,0.321,0.317,0.197,0.113,0.095,0.056,0.021,0.04,0.02,0.015,0.016],"pop":[1.0,0.144,0.066,0.039,0.025,0.017,0.012,0.008,0.006,0.005,0.004,0.003,0.003,0.002,0.002,0.002,0.001,0.001,0.001,0.001],"part_65plus":[0.075,0.132,0.219,0.49,0.469,0.756,1.0,0.577,0.725,0.341,0.77,0.365,0.205,0.319,0.104,0.123,0.114,0.035,0.036,0.014],"part_moins6":[1.0,0.187,0.297,0.465,0.231,0.661,0.426,0.322,0.171,0.13,0.46,0.078,0.082,0.062,0.035,0.045,0.016,0.011,0.008,0.005],"taux_pauvrete":[1.0,0.226,0.413,0.513,0.424,0.498,0.414,0.34,0.245,0.191,0.286,0.161,0.22,0.083,0.078,0.039,0.063,0.022,0.029,0.014],"part_menages_isoles":[0.137,0.075,0.189,0.279,0.531,0.492,0.617,0.684,1.0,0.523,0.491,0.588,0.379,0.471,0.216,0.192,0.217,0.081,0.073,0.055],"part_log_avant45":[1.0,0.24,0.277,0.285,0.312,0.282,0.325,0.298,0.432,0.281,0.255,0.351,0.324,0.331,0.295,0.257,0.467,0.198,0.251,0.212],"part_log_45_70":[1.0,0.176,0.252,0.198,0.174,0.157,0.097,0.065,0.087,0.032,0.065,0.024,0.021,0.019,0.015,0.011,0.012,0.008,0.008,0.004],"part_log_social":[1.0,0.008,0.008,0.006,0.006,0.006,0.004,0.003,0.004,0.002,0.003,0.002,0.002,0.002,0.002,0.002,0.002,0.001,0.001,0.001],"part_log_collectif":[1.0,0.127,0.092,0.05,0.039,0.033,0.019,0.013,0.013,0.008,0.01,0.007,0.007,0.006,0.006,0.006,0.006,0.006,0.007,0.009],"part_fam_mono":[1.0,0.062,0.187,0.31,0.332,0.312,0.313,0.274,0.247,0.154,0.106,0.11,0.07,0.085,0.046,0.025,0.058,0.011,0.01,0.009],"part_grands_menages":[1.0,0.094,0.188,0.25,0.237,0.208,0.173,0.141,0.149,0.097,0.049,0.05,0.032,0.024,0.016,0.011,0.03,0.005,0.004,0.006],"part_proprietaires":[0.029,0.016,0.018,0.022,0.026,0.035,0.04,0.048,0.067,0.06,0.137,0.132,0.265,0.309,0.647,0.625,0.962,1.0,0.872,0.204],"part_dpe_fg":[1.0,0.008,0.008,0.007,0.007,0.009,0.008,0.003,0.01,0.002,0.011,0.003,0.002,0.014,0.001,0.001,0.004,0.002,0.001,0.0],"part_vegetal":[0.016,0.018,0.024,0.03,0.037,0.045,0.054,0.064,0.075,0.085,0.096,0.11,0.128,0.154,0.195,0.262,0.374,0.584,1.0,0.975],"part_impermeable":[1.0,0.95,0.531,0.333,0.231,0.171,0.134,0.111,0.095,0.083,0.073,0.065,0.056,0.046,0.039,0.032,0.025,0.019,0.015,0.011],"part_arboree":[1.0,0.33,0.22,0.158,0.122,0.097,0.08,0.066,0.057,0.049,0.042,0.037,0.033,0.029,0.025,0.023,0.019,0.016,0.013,0.007],"part_eau":[1.0,0.014,0.01,0.008,0.006,0.005,0.004,0.003,0.002,0.002,0.002,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001],"dens_etab_fragile":[1.0,0.0,0.0,0.0,0.0,0.0,0.004,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"part_80plus":[1.0,0.145,0.302,0.39,0.457,0.358,0.827,0.221,0.476,0.164,0.328,0.178,0.099,0.972,0.08,0.09,0.131,0.116,0.054,0.037],"niveau_vie_moyen":[0.003,0.008,0.019,0.036,0.066,0.124,0.215,0.363,0.542,0.752,0.913,1.0,0.979,0.877,0.736,0.584,0.454,0.34,0.254,0.191],"surf_par_personne":[0.001,0.003,0.008,0.017,0.03,0.055,0.097,0.163,0.28,0.444,0.644,0.845,0.974,1.0,0.927,0.79,0.645,0.49,0.37,0.262],"part_maisons":[0.125,0.054,0.046,0.042,0.041,0.045,0.045,0.046,0.054,0.046,0.088,0.076,0.118,0.131,0.231,0.242,0.444,0.63,1.0,0.581],"recharge_estivale":[0.028,0.132,0.21,0.653,0.414,0.488,0.85,1.0,0.662,0.56,0.566,0.352,0.628,0.205,0.243,0.08,0.231,0.004,0.045,0.004]};
+    window.STATS = {"indice_median":{"min":0.0318,"max":0.7523,"mean":0.2632,"med":0.2602},"jours_chaleur":{"min":0.0,"max":23.6,"mean":4.1569,"med":4.0},"pop":{"min":1.0,"max":6565.5,"mean":27.5237,"med":6.0},"part_65plus":{"min":0.0,"max":1.0,"mean":0.2418,"med":0.2261},"part_moins6":{"min":0.0,"max":0.375,"mean":0.0528,"med":0.05},"taux_pauvrete":{"min":0.0,"max":0.875,"mean":0.1176,"med":0.1},"part_menages_isoles":{"min":0.0,"max":1.0,"mean":0.2771,"med":0.25},"part_log_avant45":{"min":0.0,"max":1.0,"mean":0.3867,"med":0.375},"part_log_45_70":{"min":0.0,"max":1.0,"mean":0.0935,"med":0.0556},"part_log_social":{"min":0.0,"max":20.0,"mean":0.0246,"med":0.0},"part_log_collectif":{"min":0.0,"max":1.0,"mean":0.0867,"med":0.0},"part_fam_mono":{"min":0.0,"max":0.8182,"mean":0.0798,"med":0.0741},"part_grands_menages":{"min":0.0,"max":0.8667,"mean":0.0615,"med":0.0526},"part_proprietaires":{"min":0.0,"max":1.0,"mean":0.7956,"med":0.8315},"part_dpe_fg":{"min":0.0,"max":1.0,"mean":0.0648,"med":0.0},"part_vegetal":{"min":0.0,"max":1.0,"mean":0.8064,"med":0.8872},"part_impermeable":{"min":0.0,"max":1.0,"mean":0.1835,"med":0.1044},"part_arboree":{"min":0.0,"max":1.0,"mean":0.1702,"med":0.0796},"part_eau":{"min":0.0,"max":1.0,"mean":0.0079,"med":0.0},"dens_etab_fragile":{"min":0.0,"max":7.0,"mean":0.0055,"med":0.0},"part_80plus":{"min":0.0,"max":0.9706,"mean":0.0663,"med":0.0533},"niveau_vie_moyen":{"min":8646.414,"max":79961.3,"mean":23776.3829,"med":23250.1667},"surf_par_personne":{"min":3.4096,"max":275.7679,"mean":46.7886,"med":46.0},"part_maisons":{"min":0.0,"max":1.0,"mean":0.9133,"med":1.0},"recharge_estivale":{"min":-0.4345,"max":0.2966,"mean":-0.1875,"med":-0.2021}};
+    document.getElementById("hz").textContent = HZ.replace(".", ",");
+    document.getElementById("env-badge").textContent = CFG.env || "re7";
+
+    // Rampes séquentielles (bas→haut) — une TEINTE distincte par indicateur pour bien les
+    // différencier (ColorBrewer). Éviter que tout soit rouge (peu lisible d'un indicateur à l'autre).
+    const REDS    = ["#fee5d9","#fcae91","#fb6a4a","#de2d26","#a50f15"];
+    const YLORRD  = ["#ffffb2","#fecc5c","#fd8d3c","#f03b20","#bd0026"]; // chaleur
+    const ORANGES = ["#feedde","#fdbe85","#fd8d3c","#e6550d","#a63603"];
+    const ORRD    = ["#fef0d9","#fdcc8a","#fc8d59","#e34a33","#b30000"];
+    const YLORBR  = ["#ffffd4","#fed98e","#fe9929","#d95f0e","#993404"]; // bâti ancien (brun)
+    const GREENS  = ["#edf8e9","#bae4b3","#74c476","#31a354","#006d2c"]; // végétal
+    const BLUES   = ["#eff3ff","#bdd7e7","#6baed6","#3182bd","#08519c"];
+    const GNBU    = ["#f0f9e8","#bae4bc","#7bccc4","#43a2ca","#0868ac"]; // teal
+    const PURPLES = ["#f2f0f7","#cbc9e2","#9e9ac8","#756bb1","#54278f"]; // population
+    const RDPU    = ["#feebe2","#fbb4b9","#f768a1","#c51b8a","#7a0177"]; // rose
+    const BUPU    = ["#edf8fb","#b3cde3","#8c96c6","#8856a7","#810f7c"];
+    const GREYS   = ["#f7f7f7","#cccccc","#969696","#636363","#252525"];
+    const PUBU    = ["#f1eef6","#bdc9e1","#74a9cf","#2b8cbe","#045a8d"];
+    const BUGN    = ["#edf8fb","#b2e2e2","#66c2a4","#2ca25f","#006d2c"];
+    const PUBUGN  = ["#f6eff7","#bdc9e1","#67a9cf","#1c9099","#016c59"];
+    const PINK    = ["#fde0dd","#fa9fb5","#f768a1","#c51b8a","#7a0177"];
+    const PURD    = ["#f1eef6","#d7b5d8","#df65b0","#dd1c77","#980043"];
+    const BROWN2  = ["#f6e8c3","#dfc27d","#bf812d","#8c510a","#543005"];
+    const YLGN    = ["#ffffcc","#c2e699","#78c679","#31a354","#006837"]; // végétation basse/herbacé
+    const AQUA    = ["#f7fcf0","#ccebc5","#7bccc4","#2b8cbe","#08589e"]; // eau
+    const WINE    = ["#fde0dd","#fcc5c0","#f768a1","#c51b8a","#7a0177"]; // grand âge (80+)
+    const GOLD    = ["#fff7bc","#fee391","#fec44f","#fb9a29","#cc4c02"]; // niveau de vie
+    const SLATEB  = ["#eef2f7","#c7d3e3","#94a8c4","#5f7ea8","#33517a"]; // surface/personne
+    const TEAL2   = ["#e5f5f9","#ccece6","#99d8c9","#41ae76","#238b45"]; // maisons individuelles
+    // Divergente (BrBG) pour l'anomalie de recharge : brun = recul (manque d'eau) → bleu = hausse.
+    const DROUGHT = ["#8c510a","#bf812d","#dfc27d","#f6e8c3","#c7eae5","#80cdc1","#35978f"];
+
+    // Catalogue d'indicateurs : donnée BRUTE lisible + indice synthétique + robustesse.
+    // pct → valeur stockée ∈ [0,1] mais saisie/affichée en % ; domain = bornes de coloration.
+    // Catalogue groupé par bloc GIEC. `bloc` pilote les encarts de l'UI (Indice / Aléa / Exposition
+    // / Sensibilité / Capacité). Aléa & Capacité = ensembles ; Sensibilité = le cœur Filosofi/BDNB.
+    const INDICATEURS = [
+      { key:"indice_median",        bloc:"Indice",       label:"Indice de vulnérabilité",  ramp:REDS,    domain:[0,1],   pct:false, dec:2, unit:"" },
+      { key:"accord_inter_membres", bloc:"Indice",       label:"Robustesse (accord)",      ramp:BLUES,   domain:[0,1],   pct:true },
+      { key:"jours_chaleur",        bloc:"Aléa",         label:"Jours de forte chaleur",   ramp:YLORRD,  domain:[0,15],  pct:false, dec:1, unit:" j" },
+      { key:"recharge_estivale",    bloc:"Eau",          label:"Recharge estivale nappes",  ramp:DROUGHT, domain:[-0.4,0.1], pct:true, dec:0 },
+      { key:"pop",                  bloc:"Exposition",   label:"Population",               ramp:PURPLES, domain:[0,400], pct:false, dec:0, unit:" hab." },
+      { key:"dens_etab_fragile",    bloc:"Exposition",   label:"Étab. fragiles (EHPAD…)",  ramp:REDS,    domain:[0,3],   pct:false, dec:0, unit:" étab." },
+      { key:"part_65plus",          bloc:"Sensibilité",  label:"Part des 65 ans et +",     ramp:RDPU,    domain:[0,0.6], pct:true },
+      { key:"part_moins6",          bloc:"Sensibilité",  label:"Part des moins de 6 ans",  ramp:GNBU,    domain:[0,0.2], pct:true },
+      { key:"taux_pauvrete",        bloc:"Sensibilité",  label:"Taux de pauvreté",         ramp:ORANGES, domain:[0,0.4], pct:true },
+      { key:"part_menages_isoles",  bloc:"Sensibilité",  label:"Ménages d'une personne",   ramp:BUPU,    domain:[0,0.6], pct:true },
+      { key:"part_log_avant45",     bloc:"Sensibilité",  label:"Logements avant 1945",     ramp:YLORBR,  domain:[0,0.6], pct:true },
+      { key:"part_log_45_70",       bloc:"Sensibilité",  label:"Logements 1945-1970",      ramp:BROWN2,  domain:[0,0.5], pct:true },
+      { key:"part_log_social",      bloc:"Sensibilité",  label:"Logements sociaux",        ramp:PURD,    domain:[0,0.5], pct:true },
+      { key:"part_log_collectif",   bloc:"Sensibilité",  label:"Habitat collectif",        ramp:PUBU,    domain:[0,1],   pct:true },
+      { key:"part_fam_mono",        bloc:"Sensibilité",  label:"Familles monoparentales",  ramp:PINK,    domain:[0,0.3], pct:true },
+      { key:"part_grands_menages",  bloc:"Sensibilité",  label:"Grands ménages (5+)",      ramp:BUGN,    domain:[0,0.3], pct:true },
+      { key:"part_80plus",          bloc:"Sensibilité",  label:"Part des 80 ans et +",     ramp:WINE,    domain:[0,0.15],pct:true },
+      { key:"niveau_vie_moyen",     bloc:"Sensibilité",  label:"Niveau de vie moyen",      ramp:GOLD,    domain:[12000,30000], pct:false, dec:0, unit:" €" },
+      { key:"surf_par_personne",    bloc:"Sensibilité",  label:"Surface par personne",     ramp:SLATEB,  domain:[15,60], pct:false, dec:0, unit:" m²" },
+      { key:"part_maisons",         bloc:"Sensibilité",  label:"Maisons individuelles",    ramp:TEAL2,   domain:[0,1],   pct:true },
+      { key:"part_dpe_fg",          bloc:"Sensibilité",  label:"Passoires DPE (F/G)",      ramp:ORRD,    domain:[0,0.5], pct:true },
+      { key:"part_arboree",         bloc:"Capacité",     label:"Couvert arboré",           ramp:GREENS,  domain:[0,1],   pct:true },
+      { key:"part_vegetal",         bloc:"Capacité",     label:"Sol végétalisé (total)",   ramp:YLGN,    domain:[0,1],   pct:true },
+      { key:"part_eau",             bloc:"Capacité",     label:"Surfaces d'eau",           ramp:AQUA,    domain:[0,0.3], pct:true },
+      { key:"part_impermeable",     bloc:"Capacité",     label:"Sol imperméabilisé",       ramp:GREYS,   domain:[0,1],   pct:true },
+      { key:"part_proprietaires",   bloc:"Capacité",     label:"Propriétaires",            ramp:PUBUGN,  domain:[0,1],   pct:true },
+    ];
+    const BLOCS = ["Indice", "Aléa", "Eau", "Exposition", "Sensibilité", "Capacité"];
+    const byKey = Object.fromEntries(INDICATEURS.map((i) => [i.key, i]));
+    let current = "indice_median";
+
+    const factor = (ind) => (ind.pct ? 0.01 : 1); // saisie % → valeur stockée
+    function fmt(ind, v) {
+      if (v == null) return "—";
+      if (ind.pct) return (100 * v).toFixed(0) + " %";
+      return Number(v).toFixed(ind.dec ?? 2) + (ind.unit || "");
+    }
+    // Expression de coloration (polygones agrégés) : rampe étalée sur le domaine de l'indicateur.
+    function colorExpr(ind) {
+      const [lo, hi] = ind.domain;
+      const e = ["interpolate", ["linear"], ["coalesce", ["get", ind.key], lo]];
+      ind.ramp.forEach((c, i) => { e.push(lo + ((hi - lo) * i) / (ind.ramp.length - 1), c); });
+      return e;
+    }
+
+    // ---- Panneau par bloc GIEC : chaque indicateur = radio (affichage) + bouton FILTRE dépliable
+    // (histogramme de distribution nationale + plage min/max). Filtres cachés par défaut ; on garde
+    // le multicritère (plusieurs indicateurs filtrés simultanément).
+    const layerList = document.getElementById("layer-list");
+    let first = true;
+    BLOCS.forEach((bloc) => {
+      const inds = INDICATEURS.filter((i) => i.bloc === bloc);
+      if (!inds.length) return;
+      layerList.insertAdjacentHTML("beforeend", `<div class="bloc-h">${bloc}</div>`);
+      inds.forEach((ind) => {
+        const row = document.createElement("div");
+        row.className = "opt-row";
+        row.innerHTML =
+          `<label class="opt"><input type="radio" name="layer" value="${ind.key}" ${first ? "checked" : ""}>${ind.label}</label>` +
+          `<button class="fbtn" id="fbtn-${ind.key}" title="Filtrer par distribution">▾</button>`;
+        row.querySelector("input").onchange = () => setDisplay(ind.key);
+        layerList.appendChild(row);
+        first = false;
+
+        const filt = document.createElement("div");
+        filt.className = "ind-filter";
+        filt.id = "filt-" + ind.key;
+        filt.style.display = "none";
+        const dlo = ind.domain[0] / factor(ind), dhi = ind.domain[1] / factor(ind);
+        const step = (dhi - dlo) / 100 || 1;
+        filt.innerHTML =
+          `<div class="hist" id="hist-${ind.key}"></div>` +
+          `<div class="dualrange" id="dr-${ind.key}">` +
+            `<div class="track"><div class="fill" id="fill-${ind.key}"></div></div>` +
+            `<input type="range" class="rmin" id="rmin-${ind.key}" min="${dlo}" max="${dhi}" step="${step}" value="${dlo}">` +
+            `<input type="range" class="rmax" id="rmax-${ind.key}" min="${dlo}" max="${dhi}" step="${step}" value="${dhi}">` +
+          `</div>` +
+          `<div class="frange"><span class="rsel" id="rsel-${ind.key}">tout</span></div>` +
+          `<input type="hidden" id="min-${ind.key}"><input type="hidden" id="max-${ind.key}">` +
+          `<div class="fstats" id="fstats-${ind.key}"></div>`;
+        layerList.appendChild(filt);
+        buildHist(ind);
+        buildStats(ind);
+        const rmin = document.getElementById("rmin-" + ind.key);
+        const rmax = document.getElementById("rmax-" + ind.key);
+        // Double curseur : les 2 poignées ne se croisent pas (clamp mutuel).
+        rmin.oninput = () => { if (+rmin.value > +rmax.value) rmin.value = rmax.value; applyRange(ind); };
+        rmax.oninput = () => { if (+rmax.value < +rmin.value) rmax.value = rmin.value; applyRange(ind); };
+        document.getElementById("fbtn-" + ind.key).onclick = () => {
+          filt.style.display = filt.style.display === "none" ? "block" : "none";
+        };
+      });
+    });
+
+    // Applique le curseur double d'un indicateur → bornes cachées + remplissage + lecture + filtre.
+    function applyRange(ind) {
+      const dlo = ind.domain[0] / factor(ind), dhi = ind.domain[1] / factor(ind);
+      const a = +document.getElementById("rmin-" + ind.key).value;
+      const b = +document.getElementById("rmax-" + ind.key).value;
+      // Bornes cachées (unités d'affichage) : vides si à l'extrême → pas de filtre sur ce bord.
+      document.getElementById("min-" + ind.key).value = a > dlo ? a : "";
+      document.getElementById("max-" + ind.key).value = b < dhi ? b : "";
+      const fill = document.getElementById("fill-" + ind.key);
+      fill.style.left = (100 * (a - dlo)) / (dhi - dlo) + "%";
+      fill.style.width = (100 * (b - a)) / (dhi - dlo) + "%";
+      const full = a <= dlo && b >= dhi;
+      document.getElementById("rsel-" + ind.key).textContent =
+        full ? "tout" : `${fmt(ind, a * factor(ind))} – ${fmt(ind, b * factor(ind))}`;
+      applyFilter();
+      markFbtn(ind);
+      highlightHist(ind);
+    }
+
+    // Ligne de repères min / moyenne / médiane / max (savoir ce que recouvre la distribution).
+    function buildStats(ind) {
+      const s = (window.STATS || {})[ind.key];
+      const host = document.getElementById("fstats-" + ind.key);
+      if (!s) { host.innerHTML = ""; return; }
+      host.innerHTML =
+        `min <b>${fmt(ind, s.min)}</b> · moy <b>${fmt(ind, s.mean)}</b> · ` +
+        `méd <b>${fmt(ind, s.med)}</b> · max <b>${fmt(ind, s.max)}</b>`;
+    }
+
+    // Histogramme de distribution (barres colorées par la rampe de l'indicateur), depuis DISTRIB.
+    function buildHist(ind) {
+      const d = (window.DISTRIB || {})[ind.key];
+      const host = document.getElementById("hist-" + ind.key);
+      if (!d) { host.innerHTML = `<span style="font-size:10px;color:#aaa">distribution à venir</span>`; return; }
+      host.innerHTML = d.map((h, i) => {
+        const c = ind.ramp[Math.min(ind.ramp.length - 1, Math.floor((i / d.length) * ind.ramp.length))];
+        return `<span class="hb" style="height:${Math.max(2, h * 32)}px;background:${c}"></span>`;
+      }).join("");
+      highlightHist(ind);
+    }
+    // Surligne les barres dans la plage [min,max] saisie (le reste est estompé).
+    function highlightHist(ind) {
+      const d = (window.DISTRIB || {})[ind.key];
+      if (!d) return;
+      const [lo, hi] = ind.domain, f = factor(ind);
+      const mn = parseFloat(document.getElementById("min-" + ind.key).value);
+      const mx = parseFloat(document.getElementById("max-" + ind.key).value);
+      const loV = isNaN(mn) ? -Infinity : mn * f, hiV = isNaN(mx) ? Infinity : mx * f;
+      document.querySelectorAll("#hist-" + ind.key + " .hb").forEach((b, i) => {
+        const a = lo + ((hi - lo) * i) / d.length, z = lo + ((hi - lo) * (i + 1)) / d.length;
+        b.classList.toggle("in", z > loV && a < hiV);
+      });
+    }
+    // Marque le bouton filtre « actif » (rouge) si une plage est saisie pour cet indicateur.
+    function markFbtn(ind) {
+      const on = !!(document.getElementById("min-" + ind.key).value || document.getElementById("max-" + ind.key).value);
+      document.getElementById("fbtn-" + ind.key).classList.toggle("on", on);
+    }
+
+    // ---- Carte ----
+    const pmtilesProtocol = new pmtiles.Protocol();
+    maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
+
+    const map = new maplibregl.Map({
+      container: "map",
+      center: [2.5, 46.6], // France métropolitaine
+      zoom: 5,
+      style: {
+        version: 8,
+        sources: {
+          "ign-plan": {
+            type: "raster", tileSize: 256,
+            tiles: ["https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0" +
+                    "&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM" +
+                    "&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}"],
+            attribution: "IGN-F/Géoplateforme · INSEE Filosofi · BDNB/CSTB · IGN OCS GE · DRIAS/Météo-France",
+          },
+        },
+        layers: [{ id: "fond", type: "raster", source: "ign-plan" }],
+      },
+    });
+    map.addControl(new maplibregl.NavigationControl(), "top-right");
+
+    map.on("load", () => {
+      // Source vecteur : Martin (MVT live, LOD serveur) si configuré, sinon PMTiles statiques.
+      map.addSource("carreaux", MARTIN
+        ? { type: "vector", tiles: [`${MARTIN}/lod_tiles/{z}/{x}/{y}`], minzoom: 0, maxzoom: 14 }
+        : { type: "vector", url: `pmtiles://${BASE}/vulnerabilite_carreaux_${HZ}.pmtiles` });
+      // Niveaux agrégés (polygones, z≤11) : choroplèthe classique. Le serveur renvoie des polygones
+      // à ces zooms ; au niveau carreau (z>11) il renvoie des points → cette couche ne rend rien.
+      map.addLayer({
+        id: "carreaux-fill", type: "fill", source: "carreaux", "source-layer": SRC_LAYER,
+        maxzoom: 12,
+        paint: {
+          "fill-color": colorExpr(byKey[current]),
+          "fill-opacity": 0.82,
+          "fill-outline-color": "rgba(0,0,0,0.06)",
+        },
+      });
+      // Niveau carreau (z>11) : ronds colorés PAR LA VALEUR de l'indicateur (comme le choroplèthe
+      // au-dessus), flous et à rayon croissant avec le zoom → ils fusionnent en surface douce.
+      // (La heatmap MapLibre colore par densité de points, pas par valeur → écartée.)
+      // minzoom 12 = pile là où le serveur bascule polygones(z≤11)→points(z≥12). Sous z12 la couche
+      // est éteinte → plus de points « fantômes » qui débordent sur le niveau IRIS en dézoomant.
+      map.addLayer({
+        id: "carreaux-pts", type: "circle", source: "carreaux", "source-layer": SRC_LAYER,
+        minzoom: 12,
+        paint: {
+          "circle-color": colorExpr(byKey[current]),
+          // Rayon ~ écart entre carreaux en pixels (pour qu'ils se touchent) ; flou pour lisser.
+          "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 12, 4, 13, 7, 15, 24, 17, 80],
+          "circle-blur": 0.6,
+          "circle-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 12.3, 0.85],
+        },
+      });
+      setDisplay(current);
+      map.on("moveend", updateCount);
+      map.on("click", "carreaux-fill", popup);
+      map.on("click", "carreaux-pts", popup);
+    });
+
+    function setDisplay(key) {
+      current = key;
+      const ind = byKey[key];
+      map.setPaintProperty("carreaux-fill", "fill-color", colorExpr(ind));
+      map.setPaintProperty("carreaux-pts", "circle-color", colorExpr(ind));
+      // Légende : dégradé + bornes du domaine.
+      const grad = `linear-gradient(to right, ${ind.ramp.join(",")})`;
+      const [lo, hi] = ind.domain;
+      document.getElementById("legend").innerHTML =
+        `<div><strong>${ind.label}</strong></div>` +
+        `<div class="bar" style="background:${grad}"></div>` +
+        `<div class="ends"><span>${fmt(ind, lo)}</span><span>${fmt(ind, hi)}</span></div>`;
+    }
+
+    // Construit le filtre MapLibre depuis les seuils actifs (ET logique sur tous les critères).
+    function buildFilter() {
+      const conds = ["all"];
+      INDICATEURS.forEach((ind) => {
+        const f = factor(ind);
+        const mn = parseFloat(document.getElementById("min-" + ind.key).value);
+        const mx = parseFloat(document.getElementById("max-" + ind.key).value);
+        if (!isNaN(mn)) conds.push([">=", ["coalesce", ["get", ind.key], -1e9], mn * f]);
+        if (!isNaN(mx)) conds.push(["<=", ["coalesce", ["get", ind.key], 1e9], mx * f]);
+      });
+      return conds.length > 1 ? conds : null;
+    }
+    // Query-string des seuils actifs (valeurs BRUTES) → filtrage serveur Martin (`<col>_min/max`).
+    function buildQueryString() {
+      const parts = [];
+      INDICATEURS.forEach((ind) => {
+        const f = factor(ind);
+        const mn = parseFloat(document.getElementById("min-" + ind.key).value);
+        const mx = parseFloat(document.getElementById("max-" + ind.key).value);
+        if (!isNaN(mn)) parts.push(`${ind.key}_min=${mn * f}`);
+        if (!isNaN(mx)) parts.push(`${ind.key}_max=${mx * f}`);
+      });
+      return parts.join("&");
+    }
+    function applyFilter() {
+      if (MARTIN) {
+        // Filtrage SERVEUR national : le serveur ne renvoie que les entités conformes (pas « en vue »).
+        const qs = buildQueryString();
+        map.getSource("carreaux").setTiles([`${MARTIN}/lod_tiles/{z}/{x}/{y}${qs ? "?" + qs : ""}`]);
+      } else {
+        map.setFilter("carreaux-fill", buildFilter()); // PMTiles : filtrage client
+      }
+      updateCount();
+    }
+    // Compteur : queryRenderedFeatures ne voit que les tuiles de la vue (⚠ périmètre visible).
+    // En mode Martin, le filtrage est SERVEUR (national) : les entités affichées sont déjà les
+    // conformes ; le compteur en reflète la part visible. (Ignore l'éventuel event de `moveend`.)
+    function updateCount() {
+      const active = MARTIN ? buildQueryString() !== "" : Boolean(buildFilter());
+      const layers = ["carreaux-fill", "carreaux-pts"].filter((l) => map.getLayer(l));
+      const n = map.queryRenderedFeatures({ layers }).length;
+      const el = document.getElementById("count");
+      if (!active) {
+        el.innerHTML = n ? `≈ <b>${n.toLocaleString("fr")}</b> entités dans la vue` : "Aucun filtre actif";
+      } else {
+        el.innerHTML = `≈ <b>${n.toLocaleString("fr")}</b> entités correspondantes <span class="cap">(vue)</span>`;
+      }
+    }
+
+    document.getElementById("reset").onclick = () => {
+      INDICATEURS.forEach((ind) => {
+        const rmin = document.getElementById("rmin-" + ind.key);
+        const rmax = document.getElementById("rmax-" + ind.key);
+        if (!rmin) return;
+        rmin.value = rmin.min;
+        rmax.value = rmax.max;
+        document.getElementById("min-" + ind.key).value = "";
+        document.getElementById("max-" + ind.key).value = "";
+        const fill = document.getElementById("fill-" + ind.key);
+        fill.style.left = "0%";
+        fill.style.width = "100%";
+        document.getElementById("rsel-" + ind.key).textContent = "tout";
+        markFbtn(ind);
+        highlightHist(ind);
+      });
+      applyFilter();
+    };
+
+    // Export CSV des carreaux VISIBLES (déjà filtrés côté serveur via setTiles). Périmètre = la vue
+    // (comme le compteur) : zoomer/cadrer sur la zone voulue avant d'exporter.
+    document.getElementById("export").onclick = () => {
+      const layers = ["carreaux-fill", "carreaux-pts"].filter((l) => map.getLayer(l));
+      const feats = map.queryRenderedFeatures({ layers });
+      const cols = INDICATEURS.map((i) => i.key);
+      const seen = new Set();
+      const lines = [];
+      feats.forEach((f) => {
+        const g = f.geometry;
+        const [lon, lat] = g.type === "Point" ? g.coordinates : g.coordinates[0][0];
+        const id = lon.toFixed(5) + "," + lat.toFixed(5);
+        if (seen.has(id)) return;
+        seen.add(id);
+        const p = f.properties;
+        lines.push([lon.toFixed(5), lat.toFixed(5), ...cols.map((k) => (p[k] ?? ""))].join(";"));
+      });
+      if (!lines.length) { alert("Aucune entité dans la vue à exporter."); return; }
+      const csv = "lon;lat;" + cols.join(";") + "\n" + lines.join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      a.download = "vulnclim_export.csv";
+      a.click();
+    };
+
+    // Popup : toutes les valeurs du carreau (brutes + indice + robustesse).
+    function popup(ev) {
+      const p = ev.features[0].properties;
+      const rows = BLOCS.map((bloc) => {
+        const inds = INDICATEURS.filter((i) => i.bloc === bloc);
+        if (!inds.length) return "";
+        const lignes = inds.map((ind) => {
+          const strong = ind.key === current ? ' style="font-weight:600"' : "";
+          return `<div${strong}>${ind.label} : ${fmt(ind, p[ind.key])}</div>`;
+        }).join("");
+        return `<div style="color:#bd0026;font-size:10px;text-transform:uppercase;margin-top:4px">${bloc}</div>${lignes}`;
+      }).join("");
+      new maplibregl.Popup()
+        .setLngLat(ev.lngLat)
+        .setHTML(
+          `<div style="font:12px system-ui;line-height:1.5">${rows}` +
+          (p.flag_impute ? `<div style="color:#a00;margin-top:3px">⚠ carreau imputé (&lt;11 ménages)</div>` : "") +
+          `</div>`)
+        .addTo(map);
+    }
+  </script>
+</body>
+</html>

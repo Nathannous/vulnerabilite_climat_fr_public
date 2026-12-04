@@ -1,0 +1,29 @@
+# Données — jamais committées (cf. CLAUDE.md règle 10)
+/data/
+
+# Config du harness Claude Code — contient des credentials, NE JAMAIS committer
+.claude-config/
+**/.claude-config/
+
+# Python / uv
+# uv.lock EST committé : il garantit la reproductibilité (Docker le lit en --frozen).
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Réglages locaux/perso Claude Code (le partagé = .claude/settings.json)
+.claude/settings.local.json
+# Bootstrap spécifique à l'environnement
+init-claude-code.sh
+# Clone de travail du repo de recette Claude (recréable par claude-sync-push/pull)
+/.claude-recipe/
+
+# OS / éditeurs
+.DS_Store
+.idea/
+.vscode/

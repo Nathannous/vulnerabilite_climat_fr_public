@@ -1,0 +1,78 @@
+# Catalogue des sources de données — 1 entrée par source.
+# Référence complète (accès, pièges, millésimes) : docs/PROJECT.md Annexe A.
+#
+# Champs par source :
+#   bloc         : A_alea_futur | B_alea_present | C_exposition | D_sensibilite
+#                  | E_capacite | F_validation
+#   producteur   : organisme
+#   acces        : scriptable | depot_manuel | api_cle   (régime d'ingestion)
+#   automatisable: oui | partiel | non
+#   millesime    : version/date du jeu consommé (à renseigner à l'ingestion)
+#   licence      : etalab | ayant_droit | autre
+#   maille_native: résolution d'origine
+#   vers_carreau : native | zonale | dasymetrique | hydrographique | commune
+#
+# NB : squelette Phase 0 → seules les sources amorçage sont détaillées.
+#      Compléter au fil des couches (une couche à la fois, cf. CLAUDE.md règle 2).
+
+sources:
+
+  filosofi_200m:
+    bloc: D_sensibilite
+    producteur: INSEE
+    acces: scriptable
+    automatisable: oui
+    millesime: null          # ex. "2019" — à renseigner
+    licence: etalab
+    maille_native: carreau_200m
+    vers_carreau: native
+    notes: >
+      Carreaux < 11 ménages imputés (indicatrice fournie) → propager flag_impute.
+
+  drias_chaleur:
+    bloc: A_alea_futur
+    producteur: Meteo-France (Explore2)
+    acces: depot_manuel       # compte + commande, PAS d'API — cf. .claude/rules/ingestion.md
+    automatisable: non
+    millesime: "TRACC-2023"   # 17 membres cible ; Phase 0 tourne avec 1 membre
+    licence: etalab
+    maille_native: ~8km_SAFRAN
+    vers_carreau: dasymetrique   # cible ; Phase 0 = descente BRUTE (plus proche point)
+    membres: 17
+    horizons: [2.0, 2.7, 4.0]
+    depot: data/raw/drias/       # base de vérité : s3://nathannoug/vulnclim/raw/drias/
+    format: texte_points_SAFRAN  # export « Données par point » (#en-tête puis lignes ;-séparées)
+    membre_phase0: ALADIN63_CNRM-CM5
+    indicateur: NORTX35D_yr      # nombre de jours Tx >= 35 °C (forte chaleur)
+    niveau_2_7: GWL20            # niveau réchauffement DRIAS = Monde +2 °C = France +2,7 °C
+    notes: >
+      Déposé à la main (règle 8). Le connecteur valide présence + millésime, rapatrie de S3 si
+      besoin, et lit l'indicateur ; il ne télécharge jamais depuis Météo-France.
+
+  admin_express:
+    bloc: null                # référentiel (découpage départemental)
+    producteur: IGN
+    acces: scriptable
+    automatisable: oui
+    millesime: null
+    licence: etalab
+    maille_native: commune_departement
+    vers_carreau: null
+    notes: >
+      Découpage administratif pour partitionner la grille par département.
+
+  ocsge:
+    bloc: E_capacite
+    producteur: IGN
+    acces: scriptable
+    automatisable: oui
+    millesime: "2022"            # v2-0 GPKG ; millésime variable selon le département
+    licence: etalab
+    maille_native: vecteur_metrique
+    vers_carreau: zonale         # overlay carreaux × couverture (part de surface)
+    format: gpkg_par_departement # flux Atom Géoplateforme, pas de WFS national
+    resource: https://data.geopf.fr/telechargement/resource/OCSGE
+    nomenclature: CNIG_couverture # imperméable=CS1.1.* ; végétalisé=CS2.1.*/CS2.2.1
+    notes: >
+      Occupation du sol grande échelle. Alimente le bloc capacité : part_vegetal (protège) et
+      part_impermeable. Téléchargement lourd par département (7z ~100+ Mo) ; S3 = base de vérité.
